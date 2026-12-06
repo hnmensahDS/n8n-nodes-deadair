@@ -21,7 +21,7 @@ See n8n's [community nodes guide](https://docs.n8n.io/integrations/community-nod
 - **Report Failure**: use in an error workflow for an immediate alert.
 
 The node pings once per run (not once per item) and passes its input items through unchanged. If Deadair can't be
-reached it retries twice and then lets the workflow carry on, unless you turn on
+reached it retries for up to about a minute and then lets the workflow carry on, unless you turn on
 **Fail Workflow If Deadair Is Unreachable**.
 
 **Monitor** (needs the Deadair API credential)

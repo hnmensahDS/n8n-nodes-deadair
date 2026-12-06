@@ -13,7 +13,21 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError, sleep } from 'n8
 import { normalizePingUrl, pingUrlFor, trimBaseUrl, type Signal } from './heartbeat';
 
 /** Waits between ping attempts. Exported so tests can shorten them. */
-export const RETRY_DELAYS_MS = [1000, 3000];
+// About 51 seconds in all: long enough to ride out a Deadair restart, short enough not to hold up a workflow.
+export const RETRY_DELAYS_MS = [1000, 5000, 15000, 30000];
+
+/** HTTP status of a failed request, from either error shape n8n produces; 0 when there was no response. */
+export function statusOf(error: unknown): number {
+	const e = error as { httpCode?: unknown; statusCode?: unknown; response?: { status?: unknown }; cause?: { response?: { status?: unknown } } };
+	const s = Number(e?.httpCode ?? e?.response?.status ?? e?.cause?.response?.status ?? e?.statusCode ?? 0);
+	return Number.isFinite(s) ? s : 0;
+}
+
+/** Network errors, timeouts, 429 and 5xx can pass; any other 4xx (for example a deleted monitor) will not. */
+const worthRetrying = (error: unknown) => {
+	const s = statusOf(error);
+	return s === 0 || s === 429 || s >= 500;
+};
 
 export class Deadair implements INodeType {
 	description: INodeTypeDescription = {
@@ -222,6 +236,7 @@ async function sendHeartbeat(this: IExecuteFunctions, items: INodeExecutionData[
 			break;
 		} catch (error) {
 			lastError = error;
+			if (!worthRetrying(error)) break;
 			if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
 		}
 	}

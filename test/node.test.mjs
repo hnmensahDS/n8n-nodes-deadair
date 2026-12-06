@@ -160,6 +160,19 @@ test('an unreachable Deadair never breaks the workflow unless asked to', async (
   );
 });
 
+test('a ping that gets a 404 is not retried, a 503 is', async () => {
+  for (const [code, expected] of [['404', 1], ['503', 1 + RETRY_DELAYS_MS.length]]) {
+    let calls = 0;
+    const failing = async () => { calls++; const e = new Error(`HTTP ${code}`); e.httpCode = code; throw e; };
+    await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl: 'https://x.example/ping/abcdefghij12' }, httpRequest: failing }));
+    assert.equal(calls, expected, `HTTP ${code}`);
+  }
+  let calls = 0;
+  const axiosShape = async () => { calls++; const e = new Error('Request failed'); e.response = { status: 410 }; throw e; };
+  await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl: 'https://x.example/ping/abcdefghij12' }, httpRequest: axiosShape }));
+  assert.equal(calls, 1, 'axios-style 410 is final too');
+});
+
 test('a bad ping URL is a clear error', async () => {
   await assert.rejects(run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl: 'https://example.com/hello' } })), /doesn't look like a Deadair ping URL/);
 });
