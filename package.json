@@ -5,7 +5,7 @@
   "keywords": ["n8n-community-node-package", "n8n", "deadair", "heartbeat", "monitoring", "cron", "dead man's switch"],
   "license": "MIT",
   "homepage": "https://deadair.dev/integrations/n8n",
-  "author": { "name": "Ananse AI Ltd (Skeleton Crew Labs)", "email": "hello@deadair.dev" },
+  "author": { "name": "Ananse AI Ltd", "email": "hello@deadair.dev" },
   "repository": { "type": "git", "url": "git+https://github.com/hnmensahDS/n8n-nodes-deadair.git" },
   "bugs": { "url": "https://github.com/hnmensahDS/n8n-nodes-deadair/issues" },
   "scripts": {
