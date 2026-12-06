@@ -1,13 +1,29 @@
 {
   "name": "n8n-nodes-deadair",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "n8n node for Deadair: report workflow runs as heartbeats and get alerted when a workflow is late, hangs, fails or processes nothing.",
-  "keywords": ["n8n-community-node-package", "n8n", "deadair", "heartbeat", "monitoring", "cron", "dead man's switch"],
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "deadair",
+    "heartbeat",
+    "monitoring",
+    "cron",
+    "dead man's switch"
+  ],
   "license": "MIT",
   "homepage": "https://deadair.dev/integrations/n8n",
-  "author": { "name": "Ananse AI Ltd", "email": "hello@deadair.dev" },
-  "repository": { "type": "git", "url": "git+https://github.com/hnmensahDS/n8n-nodes-deadair.git" },
-  "bugs": { "url": "https://github.com/hnmensahDS/n8n-nodes-deadair/issues" },
+  "author": {
+    "name": "Ananse AI Ltd",
+    "email": "hello@deadair.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hnmensahDS/n8n-nodes-deadair.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hnmensahDS/n8n-nodes-deadair/issues"
+  },
   "scripts": {
     "build": "n8n-node build",
     "build:watch": "tsc --watch",
@@ -18,12 +34,18 @@
     "prepublishOnly": "n8n-node prerelease",
     "test": "node --import ./test/hooks.mjs --test \"test/*.test.mjs\""
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "n8n": {
     "n8nNodesApiVersion": 1,
     "strict": true,
-    "credentials": ["dist/credentials/DeadairApi.credentials.js"],
-    "nodes": ["dist/nodes/Deadair/Deadair.node.js"]
+    "credentials": [
+      "dist/credentials/DeadairApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Deadair/Deadair.node.js"
+    ]
   },
   "devDependencies": {
     "@n8n/node-cli": "*",
