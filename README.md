@@ -44,7 +44,7 @@ run Deadair yourself.
 
 ## Compatibility
 
-Built with @n8n/node-cli 1.4.3 against n8n-workflow 3.x; passes `n8n-node lint` with n8n Cloud checks on. Tested end to end in n8n 3.4.4 (Docker): a workflow created a monitor with the stored credential, sent start and success pings, and listed monitors; the monitor went up with the run duration and item count recorded. A second workflow sent a failure ping (the monitor went down with reason "failed") and deleted the monitor. The install-from-npm path (Settings → Community nodes) can only be tested once the package is published.
+Built with @n8n/node-cli 1.4.3 against n8n-workflow 3.x; passes `n8n-node lint` with n8n Cloud checks on. Tested end to end in n8n 3.4.4 (Docker): a workflow created a monitor with the stored credential, sent start and success pings, and listed monitors; the monitor went up with the run duration and item count recorded. A second workflow sent a failure ping (the monitor went down with reason "failed") and deleted the monitor. Version 0.1.1 was also installed from npm the way n8n's community package installer does it, and the same workflow ran successfully.
 
 ## Development
 
