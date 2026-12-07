@@ -33,3 +33,31 @@ export function pingUrlFor(base: string, signal: Signal, items?: number): string
 export function trimBaseUrl(baseUrl: string): string {
 	return String(baseUrl || '').trim().replace(/\/+$/, '');
 }
+
+const MONITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The monitor ID from the 'Monitor' parameter: a resource locator value ({ mode, value }) or, in workflows saved
+ * with 0.1.x, a plain string. A pasted monitor page URL (/checks/<id>) works too. Empty if it isn't an ID.
+ */
+export function monitorIdFrom(raw: unknown): string {
+	const value = raw !== null && typeof raw === 'object' && 'value' in raw ? (raw as { value: unknown }).value : raw;
+	const text = String(value ?? '').trim().toLowerCase();
+	const fromUrl = text.match(/\/checks\/([0-9a-f-]{36})(?:[/?#]|$)/);
+	const id = fromUrl ? fromUrl[1] : text;
+	return MONITOR_ID.test(id) ? id : '';
+}
+
+/** Comma-separated tags as a list, blanks dropped. Deadair lowercases and checks them. */
+export function tagList(raw: string): string[] {
+	return String(raw ?? '')
+		.split(',')
+		.map((t) => t.trim())
+		.filter(Boolean);
+}
+
+/** The fields most workflows use, at most 10, for the Simplify option. */
+export function simplifyMonitor(monitor: Record<string, unknown>): Record<string, unknown> {
+	const keep = ['id', 'name', 'status', 'reason', 'period_s', 'schedule', 'tags', 'last_ping_at', 'ping_url'];
+	return Object.fromEntries(keep.filter((k) => k in monitor).map((k) => [k, monitor[k]]));
+}

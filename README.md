@@ -4,8 +4,8 @@ An [n8n](https://n8n.io) community node for [Deadair](https://deadair.dev), hear
 monitoring for scheduled workflows.
 
 n8n's Error Trigger only fires when a run crashes. It stays silent when a schedule stops firing, a run hangs, or a
-run "succeeds" after processing nothing. With this node, each run checks in with Deadair, and you get a Slack,
-Discord or webhook alert when a check-in is late, a run doesn't finish in time, a run fails, or it processes
+run "succeeds" after processing nothing. With this node, each run checks in with Deadair, and you get an email,
+Slack, Discord or webhook alert when a check-in is late, a run doesn't finish in time, a run fails, or it processes
 fewer items than expected.
 
 ## Install
@@ -25,9 +25,27 @@ reached it retries for up to about a minute and then lets the workflow carry on,
 **Fail Workflow If Deadair Is Unreachable**.
 
 **Monitor** (needs the Deadair API credential)
-- **Create**: name, period (for example `1h`), grace time, and optionally a max run time and minimum item count.
-- **Get Many**: list your monitors with their status.
-- **Delete**: remove a monitor by ID.
+- **Create**: name, how often it runs (an interval like `1h`, or a cron schedule like `0 9 * * 1-5` with a time
+  zone), grace time, and optionally a max run time, a minimum item count and tags.
+- **Get**: one monitor and its status.
+- **Get Many**: your monitors with their status, optionally only those with a given tag.
+- **Update**: change only the fields you add. A minimum of 0 or an empty max run time removes that rule.
+- **Pause** and **Resume**: a paused monitor expects no pings and sends no alerts.
+- **Delete**: remove a monitor.
+
+Pick the monitor from a searchable list, or give its ID (a pasted monitor page URL works too). **Get** and
+**Get Many** return the most used fields by default; turn off **Simplify** for every field.
+
+## Example workflows
+
+Two ready-made workflows to import, each with setup notes:
+
+- [Scheduled workflow with a Deadair heartbeat](https://deadair.dev/integrations/n8n/scheduled-workflow-heartbeat.json):
+  a start ping after the trigger and a success ping with the item count at the end.
+- [Error workflow that reports failures](https://deadair.dev/integrations/n8n/error-workflow-alert.json): set it as
+  the error workflow of the workflows you monitor.
+
+More on each rule, with examples, at [deadair.dev/integrations/n8n](https://deadair.dev/integrations/n8n).
 
 ## Credentials
 
@@ -44,7 +62,15 @@ run Deadair yourself.
 
 ## Compatibility
 
-Built with @n8n/node-cli 1.4.3 against n8n-workflow 3.x; passes `n8n-node lint` with n8n Cloud checks on. Tested end to end in n8n 3.4.4 (Docker): a workflow created a monitor with the stored credential, sent start and success pings, and listed monitors; the monitor went up with the run duration and item count recorded. A second workflow sent a failure ping (the monitor went down with reason "failed") and deleted the monitor. Version 0.1.1 was also installed from npm the way n8n's community package installer does it, and the same workflow ran successfully.
+Built with @n8n/node-cli 1.4.3 against n8n-workflow 3.x; passes `n8n-node lint` with n8n Cloud checks on. Tested end to end in n8n 3.4.4 (Docker): a workflow created a monitor with the stored credential, sent start and success pings, and listed monitors; the monitor went up with the run duration and item count recorded. A second workflow sent a failure ping (the monitor went down with reason "failed") and deleted the monitor. Version 0.1.1 was also installed from npm the way n8n's community package installer does it, and the same workflow ran successfully. Version 0.2.0 ran in n8n 3.4.4 against a local Deadair: Create with a cron schedule, time zone and tags, then Get, Update, Pause, Resume, Get Many filtered by tag, Delete given a plain ID as saved by 0.1.x, and Get of the deleted monitor (the not-found message).
+
+## Version history
+
+- **0.2.0**: Get, Update, Pause and Resume for monitors; cron schedules, time zones and tags on Create; a tag
+  filter and Simplify on Get Many; a searchable monitor list; clearer messages when Deadair turns a request down.
+  Get Many now returns simplified monitors unless you turn off Simplify. Workflows saved with 0.1.x keep working.
+- **0.1.3**: pings retry for about a minute when Deadair can't be reached.
+- **0.1.0**: Heartbeat (start, success, failure) and Monitor (create, get many, delete).
 
 ## Development
 

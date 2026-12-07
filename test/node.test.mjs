@@ -42,8 +42,11 @@ function context({ params, items = [{ json: {} }], continueOnFail = false, httpR
       signal: AbortSignal.timeout(opts.timeout || 10000),
     });
     const text = await res.text();
-    if (!res.ok) { const e = new Error(`HTTP ${res.status}: ${text}`); e.httpCode = String(res.status); throw e; }
-    return opts.json ? JSON.parse(text) : text;
+    // n8n's options: ignoreHttpStatusErrors hands back any status, returnFullResponse wraps the body.
+    if (!res.ok && !opts.ignoreHttpStatusErrors) { const e = new Error(`HTTP ${res.status}: ${text}`); e.httpCode = String(res.status); throw e; }
+    let body = text;
+    if (opts.json) { try { body = JSON.parse(text); } catch { body = text; } }
+    return opts.returnFullResponse ? { body, statusCode: res.status, headers: Object.fromEntries(res.headers) } : body;
   };
   return {
     getInputData: () => items,
@@ -181,15 +184,76 @@ test('API errors respect Continue On Fail and keep item pairing', async () => {
   const params = (i) => ({ resource: 'monitor', operation: 'create', name: i === 0 ? '' : 'Ok', period: '1h' });
   const items = [{ json: {} }, { json: {} }];
   const out = await run(context({ params, items, continueOnFail: true }));
-  assert.match(out[0][0].json.error, /HTTP 400/);
+  // Deadair's own words reach the user, not a bare status code.
+  assert.match(out[0][0].json.error, /name/i);
+  assert.doesNotMatch(out[0][0].json.error, /HTTP 400/);
   assert.deepEqual(out[0][0].pairedItem, { item: 0 });
   assert.equal(out[0][1].json.name, 'Ok');
-  await assert.rejects(run(context({ params, items })), /HTTP 400/);
-  await assert.rejects(run(context({ params: { resource: 'monitor', operation: 'delete', monitorId: 'nope' } })), /36-character ID/);
+  await assert.rejects(run(context({ params, items })), (e) => /name/i.test(e.message) && e.options?.itemIndex === 0);
+  await assert.rejects(run(context({ params: { resource: 'monitor', operation: 'delete', monitorId: 'nope' } })), /doesn't look like a Deadair monitor ID/);
+  await assert.rejects(
+    run(context({ params: { resource: 'monitor', operation: 'get', monitorId: { __rl: true, mode: 'id', value: '00000000-0000-4000-8000-000000000000' } } })),
+    (e) => /wasn't found/.test(e.message) && /deleted/.test(e.options?.description),
+  );
 });
 
 test('a wrong API key is rejected', async () => {
   const ctx = context({ params: { resource: 'monitor', operation: 'getAll', returnAll: true } });
   ctx.helpers.httpRequestWithAuthentication = async (name, opts) => ctx.helpers.httpRequest({ ...opts, headers: { Authorization: 'Bearer wrong' } });
-  await assert.rejects(run(ctx), /HTTP 401/);
+  await assert.rejects(run(ctx), (e) => /didn't accept the API key/.test(e.message) && /'Deadair API' credential/.test(e.options?.description));
+});
+
+test('monitor get, update, pause, resume and tag filter; Simplify keeps at most 10 fields', async () => {
+  const created = (await run(context({ params: { resource: 'monitor', operation: 'create', name: 'Client A sync', period: '1h', additionalFields: { tags: 'client-a, nightly', minItems: 5, maxDuration: '20m' } } })))[0][0].json;
+  assert.deepEqual(created.tags, ['client-a', 'nightly']);
+  // The resource locator value, a plain ID from 0.1.x workflows, and a pasted monitor page URL all work.
+  const rl = { __rl: true, mode: 'list', value: created.id };
+  for (const monitorId of [rl, created.id, `https://deadair.dev/checks/${created.id}`]) {
+    const got = (await run(context({ params: { resource: 'monitor', operation: 'get', monitorId, simplify: false } })))[0][0].json;
+    assert.equal(got.id, created.id);
+    assert.equal(got.min_items, 5);
+  }
+  const simple = (await run(context({ params: { resource: 'monitor', operation: 'get', monitorId: rl } })))[0][0].json;
+  assert.ok(Object.keys(simple).length <= 10);
+  assert.deepEqual(Object.keys(simple), ['id', 'name', 'status', 'reason', 'period_s', 'schedule', 'tags', 'last_ping_at', 'ping_url']);
+
+  // Update sends only the fields that were added; 0 and an empty string remove a minimum and a max run time.
+  requests.length = 0;
+  const updated = (await run(context({ params: { resource: 'monitor', operation: 'update', monitorId: rl, updateFields: { name: 'Client A nightly', minItems: 0, maxDuration: '' } } })))[0][0].json;
+  assert.equal(updated.name, 'Client A nightly');
+  assert.equal(updated.min_items, null);
+  assert.equal(updated.max_duration_s, null);
+  assert.equal(updated.period_s, 3600, 'untouched fields keep their values');
+  assert.deepEqual(updated.tags, ['client-a', 'nightly']);
+  assert.ok(requests.some((r) => r.startsWith(`PATCH /api/v1/checks/${created.id}`)));
+  await assert.rejects(run(context({ params: { resource: 'monitor', operation: 'update', monitorId: rl, updateFields: {} } })), /Nothing to update/);
+  const cron = (await run(context({ params: { resource: 'monitor', operation: 'update', monitorId: rl, updateFields: { period: '0 2 * * *', tz: 'Europe/London' } } })))[0][0].json;
+  assert.equal(cron.schedule, '0 2 * * *');
+  assert.equal(cron.tz, 'Europe/London');
+
+  const paused = (await run(context({ params: { resource: 'monitor', operation: 'pause', monitorId: rl } })))[0][0].json;
+  assert.equal(paused.status, 'paused');
+  const resumed = (await run(context({ params: { resource: 'monitor', operation: 'resume', monitorId: rl } })))[0][0].json;
+  assert.notEqual(resumed.status, 'paused');
+
+  await run(context({ params: { resource: 'monitor', operation: 'create', name: 'Other client', period: '1h', additionalFields: { tags: 'client-b' } } }));
+  const tagged = (await run(context({ params: { resource: 'monitor', operation: 'getAll', returnAll: true, filters: { tag: 'client-a' } } })))[0];
+  assert.deepEqual(tagged.map((x) => x.json.id), [created.id]);
+});
+
+test('the monitor list searches by name and links each monitor page; time zones load', async () => {
+  const node = new Deadair();
+  await run(context({ params: { resource: 'monitor', operation: 'create', name: 'Zebra backup', period: '1d' } }));
+  const lctx = context({ params: {} });
+  const all = await node.methods.listSearch.searchMonitors.call(lctx);
+  assert.ok(all.results.length >= 1);
+  const names = all.results.map((r) => r.name);
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)));
+  const found = await node.methods.listSearch.searchMonitors.call(lctx, 'zebra');
+  assert.equal(found.results.length, 1);
+  assert.match(found.results[0].value, /^[0-9a-f-]{36}$/);
+  assert.equal(found.results[0].url, `${base}/checks/${found.results[0].value}`);
+  const zones = await node.methods.loadOptions.getTimeZones.call(lctx);
+  assert.equal(zones[0].value, 'UTC');
+  assert.ok(zones.some((z) => z.value === 'America/New_York'));
 });
