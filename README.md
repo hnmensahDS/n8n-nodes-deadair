@@ -16,7 +16,8 @@ See n8n's [community nodes guide](https://docs.n8n.io/integrations/community-nod
 ## Operations
 
 **Heartbeat** (no credential needed, just the monitor's ping URL)
-- **Report Success**: put at the end of your workflow. Sends the number of input items, so Deadair can alert on empty runs.
+- **Report Success**: put at the end of your workflow. Sends the number of input items, so Deadair can alert on empty runs
+  (turn off **Report Item Count** under Options to leave it out).
 - **Report Start**: put right after the trigger. Together with a max run time on the monitor, this catches runs that hang.
 - **Report Failure**: use in an error workflow for an immediate alert.
 
@@ -26,7 +27,7 @@ reached it retries for up to about a minute and then lets the workflow carry on,
 
 **Monitor** (needs the Deadair API credential)
 - **Create**: name, how often it runs (an interval like `1h`, or a cron schedule like `0 9 * * 1-5` with a time
-  zone), grace time, and optionally a max run time, a minimum item count and tags.
+  zone), and optionally a grace time (5 minutes if you leave it out), a max run time, a minimum item count and tags.
 - **Get**: one monitor and its status.
 - **Get Many**: your monitors with their status, optionally only those with a given tag.
 - **Update**: change only the fields you add. A minimum of 0 or an empty max run time removes that rule.
@@ -66,6 +67,8 @@ Built with @n8n/node-cli 1.4.3 against n8n-workflow 3.x; passes `n8n-node lint` 
 
 ## Version history
 
+- **0.2.1**: node version 1.1, in line with n8n's guidelines: Grace Time is under Additional Fields on Create,
+  and Report Item Count is under Options on Report Success. Workflows saved with earlier versions keep working.
 - **0.2.0**: Get, Update, Pause and Resume for monitors; cron schedules, time zones and tags on Create; a tag
   filter and Simplify on Get Many; a searchable monitor list; clearer messages when Deadair turns a request down.
   Get Many now returns simplified monitors unless you turn off Simplify. Workflows saved with 0.1.x keep working.

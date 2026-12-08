@@ -32,7 +32,7 @@ before(async () => {
 after(() => server.close());
 
 /** A fake IExecuteFunctions: parameters per item, n8n-like httpRequest helpers, credentials. */
-function context({ params, items = [{ json: {} }], continueOnFail = false, httpRequest } = {}) {
+function context({ params, items = [{ json: {} }], continueOnFail = false, httpRequest, typeVersion = 1.1 } = {}) {
   const credentials = { apiKey: API_KEY, baseUrl: `${base}/` };
   const doRequest = async (opts) => {
     const res = await fetch(opts.url, {
@@ -54,7 +54,7 @@ function context({ params, items = [{ json: {} }], continueOnFail = false, httpR
       const p = typeof params === 'function' ? params(i) : params;
       return name in p ? p[name] : fallback;
     },
-    getNode: () => ({ name: 'Deadair', type: 'deadair' }),
+    getNode: () => ({ name: 'Deadair', type: 'deadair', typeVersion }),
     getCredentials: async (name) => { assert.equal(name, 'deadairApi'); return credentials; },
     continueOnFail: () => continueOnFail,
     helpers: {
@@ -102,10 +102,11 @@ test('description is well formed: unique values, credential only for monitors, u
 });
 
 test('monitor create, get many and delete work against Deadair, and heartbeats update the monitor', async () => {
-  const created = await run(context({ params: { resource: 'monitor', operation: 'create', name: 'Nightly sync', period: '1d', grace: '30m', additionalFields: { maxDuration: '1h', minItems: 2 } } }));
+  const created = await run(context({ params: { resource: 'monitor', operation: 'create', name: 'Nightly sync', period: '1d', additionalFields: { grace: '30m', maxDuration: '1h', minItems: 2 } } }));
   const check = created[0][0].json;
   assert.equal(check.name, 'Nightly sync');
   assert.equal(check.period_s, 86400);
+  assert.equal(check.grace_s, 1800);
   assert.equal(check.max_duration_s, 3600);
   assert.equal(check.min_items, 2);
   assert.deepEqual(created[0][0].pairedItem, { item: 0 });
@@ -117,7 +118,7 @@ test('monitor create, get many and delete work against Deadair, and heartbeats u
   const input = [{ json: { a: 1 } }, { json: { a: 2 } }, { json: { a: 3 } }];
   requests.length = 0;
   await run(context({ params: { resource: 'heartbeat', signal: 'start', pingUrl }, items: input }));
-  const out = await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl, reportItems: true }, items: input }));
+  const out = await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl }, items: input }));
   const pings = requests.filter((r) => r.includes('/ping/'));
   assert.equal(pings.length, 2, 'one ping per run, not per item');
   assert.match(pings[0], /\/start$/);
@@ -130,7 +131,7 @@ test('monitor create, get many and delete work against Deadair, and heartbeats u
   assert.equal(listed.status, 'up');
 
   // Fewer items than the minimum takes the monitor down.
-  await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl, reportItems: true }, items: [{ json: {} }] }));
+  await run(context({ params: { resource: 'heartbeat', signal: 'success', pingUrl }, items: [{ json: {} }] }));
   const after = (await run(context({ params: { resource: 'monitor', operation: 'getAll', returnAll: true } })))[0].find((x) => x.json.id === check.id).json;
   assert.equal(after.status, 'down');
   assert.equal(after.reason, 'low_items');
@@ -140,6 +141,52 @@ test('monitor create, get many and delete work against Deadair, and heartbeats u
 
   const del = await run(context({ params: { resource: 'monitor', operation: 'delete', monitorId: check.id } }));
   assert.deepEqual(del[0][0].json, { id: check.id, deleted: true });
+});
+
+test('version 1.1 keeps Grace Time and Report Item Count in collections, not at the top of the form', () => {
+  const d = new Deadair().description;
+  assert.deepEqual(d.version, [1, 1.1]);
+  assert.equal(d.defaultVersion, 1.1);
+  const shownIn = (name, version) =>
+    d.properties.filter((p) => p.name === name && JSON.stringify(p.displayOptions?.show?.['@version']) === JSON.stringify(version));
+  const v1 = [1];
+  const latest = [{ _cnd: { gte: 1.1 } }];
+  // Top-level fields exist only for version 1.
+  for (const name of ['grace', 'reportItems']) {
+    assert.equal(d.properties.filter((p) => p.name === name).length, 1, name);
+    assert.equal(shownIn(name, v1).length, 1, name);
+  }
+  const optionNames = (name, version) => shownIn(name, version)[0].options.map((o) => o.name);
+  assert.ok(optionNames('additionalFields', latest).includes('grace'));
+  assert.ok(!optionNames('additionalFields', v1).includes('grace'));
+  assert.deepEqual(optionNames('heartbeatOptions', latest), ['failOnError', 'reportItems']);
+  assert.deepEqual(optionNames('heartbeatOptions', v1), ['failOnError']);
+  const report = shownIn('heartbeatOptions', latest)[0].options.find((o) => o.name === 'reportItems');
+  assert.deepEqual(report.displayOptions, { show: { '/signal': ['success'] } });
+});
+
+test('Grace Time and Report Item Count work in both versions', async () => {
+  const pingKey = (c) => c.ping_url.replace('http://placeholder', base);
+  // Version 1 workflows: settings at the top level, as saved by 0.2.0 and earlier.
+  const old = (await run(context({ typeVersion: 1, params: { resource: 'monitor', operation: 'create', name: 'Old', period: '1h', grace: '20m' } })))[0][0].json;
+  assert.equal(old.grace_s, 1200);
+  // Version 1.1 without Grace Time added: Deadair's default.
+  const fresh = (await run(context({ params: { resource: 'monitor', operation: 'create', name: 'New', period: '1h' } })))[0][0].json;
+  assert.equal(fresh.grace_s, 300);
+
+  const pingsFor = async (typeVersion, params) => {
+    requests.length = 0;
+    await run(context({ typeVersion, params: { resource: 'heartbeat', signal: 'success', pingUrl: pingKey(fresh), ...params }, items: [{ json: {} }, { json: {} }] }));
+    return requests.filter((r) => r.includes('/ping/'));
+  };
+  assert.match((await pingsFor(1, {}))[0], /\?items=2$/);
+  assert.doesNotMatch((await pingsFor(1, { reportItems: false }))[0], /items=/);
+  assert.match((await pingsFor(1.1, {}))[0], /\?items=2$/);
+  assert.doesNotMatch((await pingsFor(1.1, { heartbeatOptions: { reportItems: false } }))[0], /items=/);
+  // A leftover top-level value is ignored in 1.1; only the option counts.
+  assert.match((await pingsFor(1.1, { reportItems: false }))[0], /\?items=2$/);
+
+  for (const c of [old, fresh]) await run(context({ params: { resource: 'monitor', operation: 'delete', monitorId: c.id } }));
 });
 
 test('report failure marks the monitor down', async () => {

@@ -37,19 +37,38 @@ const worthRetrying = (error: unknown) => {
 const ID_OPERATIONS = ['delete', 'get', 'pause', 'resume', 'update'];
 const UUID = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
+// Version 1.1 moved Grace Time into Additional Fields and Report Item Count into Options.
+// Workflows saved with version 1 keep their settings where they were.
+const V1 = { '@version': [1] };
+const V1_1_UP = { '@version': [{ _cnd: { gte: 1.1 } }] };
+
+const GRACE: INodeProperties = {
+	displayName: 'Grace Time',
+	name: 'grace',
+	type: 'string',
+	default: '5m',
+	description: 'How late a ping can be before you are alerted, e.g. 5m, 30m',
+};
+
+const FAIL_ON_ERROR: INodeProperties = {
+	displayName: 'Fail Workflow If Deadair Is Unreachable',
+	name: 'failOnError',
+	type: 'boolean',
+	default: false,
+	description: 'Whether to stop the workflow when the ping can\'t be delivered after retries. Off by default, so monitoring never breaks your workflow.',
+};
+
+const REPORT_ITEMS: INodeProperties = {
+	displayName: 'Report Item Count',
+	name: 'reportItems',
+	type: 'boolean',
+	default: true,
+	description: 'Whether to send the number of input items, so Deadair can alert when a run processes fewer items than the monitor\'s minimum',
+};
+
 /** Settings shared by Create (as Additional Fields) and Update (as Update Fields). */
-const monitorSettings = (forUpdate: boolean): INodeProperties[] => [
-	...(forUpdate
-		? [
-				{
-					displayName: 'Grace Time',
-					name: 'grace',
-					type: 'string',
-					default: '5m',
-					description: 'How late a ping can be before you are alerted, e.g. 5m, 30m',
-				} as INodeProperties,
-			]
-		: []),
+const monitorSettings = (forUpdate: boolean, withGrace = forUpdate): INodeProperties[] => [
+	...(withGrace ? [GRACE] : []),
 	{
 		displayName: 'Max Run Time',
 		name: 'maxDuration',
@@ -109,7 +128,8 @@ export class Deadair implements INodeType {
 		name: 'deadair',
 		icon: { light: 'file:deadair.svg', dark: 'file:deadair.dark.svg' },
 		group: ['output'],
-		version: 1,
+		version: [1, 1.1],
+		defaultVersion: 1.1,
 		subtitle: '={{$parameter["resource"] === "heartbeat" ? "Report " + $parameter["signal"] : $parameter["operation"] + " monitor"}}',
 		description: 'Report workflow runs to Deadair and get alerted when a run is late, hangs, fails or processes nothing',
 		defaults: { name: 'Deadair' },
@@ -161,12 +181,8 @@ export class Deadair implements INodeType {
 				displayOptions: { show: { resource: ['heartbeat'] } },
 			},
 			{
-				displayName: 'Report Item Count',
-				name: 'reportItems',
-				type: 'boolean',
-				default: true,
-				description: 'Whether to send the number of input items, so Deadair can alert when a run processes fewer items than the monitor\'s minimum',
-				displayOptions: { show: { resource: ['heartbeat'], signal: ['success'] } },
+				...REPORT_ITEMS,
+				displayOptions: { show: { resource: ['heartbeat'], signal: ['success'], ...V1 } },
 			},
 			{
 				displayName: 'Options',
@@ -174,16 +190,17 @@ export class Deadair implements INodeType {
 				type: 'collection',
 				placeholder: 'Add Option',
 				default: {},
-				displayOptions: { show: { resource: ['heartbeat'] } },
-				options: [
-					{
-						displayName: 'Fail Workflow If Deadair Is Unreachable',
-						name: 'failOnError',
-						type: 'boolean',
-						default: false,
-						description: 'Whether to stop the workflow when the ping can\'t be delivered after retries. Off by default, so monitoring never breaks your workflow.',
-					},
-				],
+				displayOptions: { show: { resource: ['heartbeat'], ...V1 } },
+				options: [FAIL_ON_ERROR],
+			},
+			{
+				displayName: 'Options',
+				name: 'heartbeatOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: { show: { resource: ['heartbeat'], ...V1_1_UP } },
+				options: [FAIL_ON_ERROR, { ...REPORT_ITEMS, displayOptions: { show: { '/signal': ['success'] } } }],
 			},
 
 			// ----- Monitor -----
@@ -247,12 +264,8 @@ export class Deadair implements INodeType {
 				displayOptions: { show: { resource: ['monitor'], operation: ['create'] } },
 			},
 			{
-				displayName: 'Grace Time',
-				name: 'grace',
-				type: 'string',
-				default: '5m',
-				description: 'How late a ping can be before you are alerted, e.g. 5m, 30m',
-				displayOptions: { show: { resource: ['monitor'], operation: ['create'] } },
+				...GRACE,
+				displayOptions: { show: { resource: ['monitor'], operation: ['create'], ...V1 } },
 			},
 			{
 				displayName: 'Additional Fields',
@@ -260,8 +273,17 @@ export class Deadair implements INodeType {
 				type: 'collection',
 				placeholder: 'Add Field',
 				default: {},
-				displayOptions: { show: { resource: ['monitor'], operation: ['create'] } },
+				displayOptions: { show: { resource: ['monitor'], operation: ['create'], ...V1 } },
 				options: monitorSettings(false),
+			},
+			{
+				displayName: 'Additional Fields',
+				name: 'additionalFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				default: {},
+				displayOptions: { show: { resource: ['monitor'], operation: ['create'], ...V1_1_UP } },
+				options: monitorSettings(false, true),
 			},
 			{
 				displayName: 'Update Fields',
@@ -355,18 +377,23 @@ export class Deadair implements INodeType {
 	}
 }
 
+/** Workflows saved before Grace Time and Report Item Count moved into collections. */
+const isVersion1 = (ctx: IExecuteFunctions) => ctx.getNode().typeVersion < 1.1;
+
 /** One ping per execution, not per item. Items pass through unchanged so the node can sit anywhere. */
 async function sendHeartbeat(this: IExecuteFunctions, items: INodeExecutionData[]): Promise<INodeExecutionData[][]> {
 	const signal = this.getNodeParameter('signal', 0) as Signal;
 	const rawUrl = this.getNodeParameter('pingUrl', 0) as string;
-	const options = this.getNodeParameter('heartbeatOptions', 0, {}) as { failOnError?: boolean };
+	const options = this.getNodeParameter('heartbeatOptions', 0, {}) as { failOnError?: boolean; reportItems?: boolean };
 	const base = normalizePingUrl(rawUrl);
 	if (!base) {
 		throw new NodeOperationError(this.getNode(), "The 'Ping URL' doesn't look like a Deadair ping URL", {
 			description: "Copy the URL shown on the monitor in your Deadair dashboard. It ends in /ping/ followed by the monitor's key.",
 		});
 	}
-	const reportItems = signal === 'success' && (this.getNodeParameter('reportItems', 0, true) as boolean);
+	const reportItems =
+		signal === 'success' &&
+		(isVersion1(this) ? (this.getNodeParameter('reportItems', 0, true) as boolean) : options.reportItems !== false);
 	const url = pingUrlFor(base, signal, reportItems ? items.length : undefined);
 
 	// The ping URL is the credential here (no API key), so a plain request is correct.
@@ -403,8 +430,9 @@ function settingsBody(fields: IDataObject, forUpdate: boolean): IDataObject {
 	if (forUpdate) {
 		if (fields.name !== undefined) body.name = fields.name;
 		if (fields.period !== undefined) body.period = fields.period;
-		if (fields.grace !== undefined) body.grace = fields.grace;
 	}
+	// Deadair uses 5m when Create leaves it out.
+	if (fields.grace !== undefined) body.grace = fields.grace;
 	if (fields.maxDuration !== undefined && (forUpdate || fields.maxDuration !== '')) body.max_duration = fields.maxDuration;
 	if (fields.minItems !== undefined) body.min_items = forUpdate && Number(fields.minItems) === 0 ? null : fields.minItems;
 	if (fields.tags !== undefined && (forUpdate || fields.tags !== '')) body.tags = tagList(String(fields.tags));
@@ -494,7 +522,7 @@ async function runMonitorOperations(this: IExecuteFunctions, items: INodeExecuti
 				const body: IDataObject = {
 					name: this.getNodeParameter('name', i) as string,
 					period: this.getNodeParameter('period', i) as string,
-					grace: this.getNodeParameter('grace', i, '5m') as string,
+					...(isVersion1(this) ? { grace: this.getNodeParameter('grace', i, '5m') as string } : {}),
 					...settingsBody(extra, false),
 				};
 				results = [(await api(i, 'POST', '/api/v1/checks', body)).check as IDataObject];
