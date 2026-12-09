@@ -10,8 +10,13 @@ fewer items than expected.
 
 ## Install
 
-In n8n, go to **Settings > Community Nodes**, choose **Install**, and enter `n8n-nodes-deadair`.
-See n8n's [community nodes guide](https://docs.n8n.io/integrations/community-nodes/installation/) for other options.
+This is a verified n8n community node, so it installs from the nodes panel on n8n Cloud and self-hosted n8n:
+open the nodes panel in a workflow, search for **Deadair** and choose **Install**. The instance owner or an admin
+installs it once; everyone on the instance can then use it.
+
+On self-hosted n8n you can also go to **Settings > Community Nodes**, choose **Install**, and enter
+`n8n-nodes-deadair`. See n8n's [guide to installing verified community nodes](https://docs.n8n.io/integrations/community-nodes/installation/verified-install/)
+for details, including how an instance can turn verified nodes off.
 
 ## Operations
 
